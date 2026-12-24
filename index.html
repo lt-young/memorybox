@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="./assets/icon-192.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./assets/icon-180.png">
+<meta name="theme-color" content="#fcf9f4">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Memory box">
+<title>Memory box</title>
+<meta name="claude:search" content="An interactive 3D keepsake box on a plain paper-white page. It opens with the lid's carved vines and butterflies being sketched onto the blank page, which turns to dark wood before the view pulls back to show the whole box. Click the box and the lock turns, the box shakes and the lid swings open. Framed photos and videos whirl out and circle the box in a ring that plays by itself or turns as you scroll, drag or swipe; click one to see it up close.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<style>
+/* One ink colour at two strengths, on warm paper. Both are read by box.js, so the 3D scene matches. */
+:root{color-scheme:light;--ink:oklch(27% .035 40);--quiet:oklch(27% .035 40 / .72);--line:oklch(27% .035 40 / .16);--ground:oklch(98.3% .007 78);
+  --edge:clamp(16px,2.4vw,28px);--snap:.25s cubic-bezier(.16,1,.3,1)}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;overflow:hidden;background:var(--ground);color:var(--ink);font:400 14px/1.35 "Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:none}
+#toggle{position:fixed;inset:0;margin:auto;width:min(80vw,900px);height:60vh;opacity:0;pointer-events:none}
+body:has(#toggle:focus-visible)::after{content:"";position:fixed;inset:12px;border:2px solid var(--ink);border-radius:16px;pointer-events:none}
+#wait{position:fixed;inset:0;display:grid;place-items:center;margin:0;color:var(--quiet)}
+.ready #wait{display:none}
+
+/* Small text keeps to the corners, so the box has the middle to itself. */
+#name,#hint{position:fixed;left:max(var(--edge),env(safe-area-inset-left));margin:0;transition:opacity var(--snap),filter var(--snap)}
+#name{top:max(var(--edge),env(safe-area-inset-top));font-weight:400;font-size:15px;line-height:20px;letter-spacing:-.01em}
+#tally{margin-left:.35em;color:var(--quiet);font-size:14px;letter-spacing:0;font-variant-numeric:tabular-nums}
+#hint{bottom:max(var(--edge),env(safe-area-inset-bottom));max-width:min(58vw,34ch);color:var(--quiet);text-wrap:balance;pointer-events:none}
+:is(#name,#hint).off{opacity:0;filter:blur(4px)}
+
+button{font:inherit;color:var(--ink);cursor:pointer}
+#browse,#add,#remove,#viewer button{background:var(--ground);border:1px solid var(--line);border-radius:8px;min-height:36px;padding:0 14px}
+#browse,#add{position:fixed;right:max(var(--edge),env(safe-area-inset-right));bottom:max(var(--edge),env(safe-area-inset-bottom))}
+#browse{translate:0 -44px}
+#add{transition:opacity var(--snap),filter var(--snap),visibility var(--snap)}
+#add.off{opacity:0;filter:blur(4px);visibility:hidden}
+#remove{position:fixed;top:calc(max(var(--edge),env(safe-area-inset-top)) + 10px);right:max(var(--edge),env(safe-area-inset-right));translate:0 -50%}
+#browse:not(:focus-visible){opacity:0;pointer-events:none}
+#viewer{position:fixed;inset:auto 0 max(var(--edge),env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 12px}
+#viewer div{display:flex;gap:6px}
+/* The caption: a paper label under the picture. In the ring it is only read; under an open picture it can be typed. */
+#caption,#tag{color:var(--ink);background:var(--ground);border:1px solid var(--line);border-radius:8px;text-align:center}
+#caption{font:inherit;width:min(100%,56ch);min-height:36px;padding:0 12px;text-overflow:ellipsis}
+#caption::placeholder{color:var(--quiet);opacity:1}
+#tag{position:fixed;inset:0 0 auto;margin:0 auto;width:fit-content;max-width:min(84vw,56ch);padding:5px 12px;text-wrap:balance;opacity:0;pointer-events:none}
+:is(#add,#remove,#viewer button):hover{background:oklch(95.5% .012 70);border-color:oklch(27% .035 40 / .3)}
+kbd{font:inherit;font-size:12px;margin-left:8px;color:var(--quiet)}
+/* Auto or Scroll. Outer corner 10 = inner corner 7 + 3 of padding. */
+#mode{position:fixed;top:calc(max(var(--edge),env(safe-area-inset-top)) + 10px);right:max(var(--edge),env(safe-area-inset-right));translate:0 -50%;display:flex;gap:2px;padding:3px;background:var(--ground);border:1px solid var(--line);border-radius:10px}
+#mode button{background:none;border:0;border-radius:7px;min-height:30px;padding:0 12px}
+#mode button[aria-pressed=false]:hover{background:oklch(95.5% .012 70)}
+#mode button[aria-pressed=true]{background:var(--ink);color:var(--ground)}
+#viewer[hidden],#browse[hidden],#play[hidden],#mode[hidden],#remove[hidden]{display:none}
+:is(#browse,#add,#remove,#caption,#viewer button,#mode button):focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#count,#status{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#labels p{position:fixed;margin:0;translate:-50%;white-space:nowrap}
+@media(pointer:coarse){#browse,#add,#remove,#viewer button{min-height:44px}#browse{translate:0 -52px}#mode button{min-height:38px}#caption{min-height:44px;font-size:16px}kbd{display:none}}
+@media(max-width:480px){#viewer button{padding:0 12px}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="stage" aria-hidden="true"></canvas>
+<h1 id="name" class="off">Memory box <span id="tally"></span></h1>
+<button id="toggle" type="button">Open the memory box</button>
+<p id="wait" role="status">Getting the box out</p>
+<div id="mode" role="group" aria-label="How the pictures move" hidden><button id="auto" type="button" aria-pressed="true">Auto</button><button id="manual" type="button" aria-pressed="false">Scroll</button></div>
+<p id="hint" class="off" aria-hidden="true"></p>
+<p id="tag" aria-hidden="true"></p>
+<button id="browse" type="button" hidden>Look through the pictures</button>
+<button id="add" class="off" type="button" aria-label="Add photos or videos">Add photos</button>
+<input id="files" type="file" accept="image/*,video/*" multiple hidden>
+<button id="remove" type="button" hidden>Remove</button>
+<nav id="viewer" aria-label="Picture" hidden>
+<input id="caption" type="text" maxlength="160" placeholder="Add a caption" aria-label="Caption" autocomplete="off" enterkeyhint="done">
+<div><button id="prev" type="button">Previous<kbd aria-hidden="true">←</kbd></button><button id="play" type="button" hidden>Pause</button><button id="back" type="button">Put it back<kbd aria-hidden="true">esc</kbd></button><button id="next" type="button">Next<kbd aria-hidden="true">→</kbd></button></div>
+<p id="count" role="status"></p>
+</nav>
+<p id="status" role="status"></p>
+<script type="module" src="./box.js"></script>
+</body>
+</html>
